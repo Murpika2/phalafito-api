@@ -1,0 +1,44 @@
+# Despliegue en Render con un "Blueprint": New → Blueprint → elegir este repositorio.
+# Crea la base de datos PostgreSQL y la API. Las variables marcadas con sync: false
+# las pide Render al crear (no van en el repositorio).
+databases:
+  - name: phalafito-db
+    databaseName: phalafito
+    user: phalafito
+    region: virginia
+    # El plan gratis de Render borra la base a los 30 días: para la tienda real usa un plan pago.
+    plan: free
+
+services:
+  - type: web
+    name: phalafito-api
+    runtime: node
+    region: virginia
+    plan: free
+    buildCommand: npm ci && DISABLE_ERD=true npx prisma generate && npm run build
+    # Aplica las migraciones pendientes antes de arrancar (solo agregan, nunca borran datos)
+    startCommand: npx prisma migrate deploy && npm run start:prod
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: phalafito-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 8h
+      # Dirección de la tienda en Vercel, ej. https://phalafito.vercel.app
+      - key: CORS_ORIGIN
+        sync: false
+      - key: SITE_URL
+        sync: false
+      # cloudinary://API_KEY:API_SECRET@CLOUD_NAME (para que las fotos no se borren)
+      - key: CLOUDINARY_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.6-flash,gemini-2.0-flash,gemini-3.7-flash,gemini-3.8-flash

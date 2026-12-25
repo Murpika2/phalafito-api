@@ -1,0 +1,188 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  SELLER
+  WAREHOUSE
+}
+
+enum MovementType {
+  IN
+  OUT
+  ADJUSTMENT
+}
+
+enum SaleStatus {
+  COMPLETED
+  CANCELLED
+}
+
+model User {
+  id           Int                 @id @default(autoincrement())
+  name         String
+  email        String              @unique
+  passwordHash String
+  role         Role                @default(SELLER)
+  active       Boolean             @default(true)
+  createdAt    DateTime            @default(now())
+  /// Las sesiones iniciadas antes de esta fecha dejan de valer
+  passwordChangedAt DateTime?
+  movements    InventoryMovement[]
+  sales        Sale[]
+  purchases    Purchase[]
+}
+
+model Category {
+  id       Int       @id @default(autoincrement())
+  name     String    @unique
+  products Product[]
+}
+
+model Supplier {
+  id        Int                 @id @default(autoincrement())
+  name      String
+  nit       String?             @unique
+  phone     String?
+  email     String?
+  address   String?
+  active    Boolean             @default(true)
+  movements InventoryMovement[]
+  purchases Purchase[]
+}
+
+model Product {
+  id               Int                 @id @default(autoincrement())
+  sku              String              @unique
+  name             String
+  description      String?
+  shortDescription String?
+  brand            String?
+  warranty         String?
+  specs            Json?
+  imageUrl         String?
+  categoryId       Int?
+  category         Category?           @relation(fields: [categoryId], references: [id])
+  purchasePrice    Decimal             @db.Decimal(12, 2)
+  salePrice        Decimal             @db.Decimal(12, 2) // precio NETO (sin IVA)
+  taxRate          Decimal             @default(19) @db.Decimal(5, 2) // IVA del producto en %: 19 o 0
+  stock            Int                 @default(0)
+  minStock         Int                 @default(0)
+  active           Boolean             @default(true)
+  createdAt        DateTime            @default(now())
+  movements        InventoryMovement[]
+  saleItems        SaleItem[]
+  purchaseItems    PurchaseItem[]
+}
+/// Cómo pagó el cliente
+enum PaymentMethod {
+  EFECTIVO
+  TARJETA
+  NEQUI
+  DAVIPLATA
+  ADDI
+  SISTECREDITO
+}
+
+model Sale {
+  id         Int                 @id @default(autoincrement())
+  customerId Int?
+  customer   Customer?           @relation(fields: [customerId], references: [id])
+  userId     Int
+  user       User                @relation(fields: [userId], references: [id])
+  status     SaleStatus          @default(COMPLETED)
+  subtotal   Decimal             @db.Decimal(12, 2)
+  tax        Decimal             @default(0) @db.Decimal(12, 2)
+  paymentMethod PaymentMethod    @default(EFECTIVO)
+  total      Decimal             @db.Decimal(12, 2)
+  createdAt  DateTime            @default(now())
+  items      SaleItem[]
+  movements  InventoryMovement[]
+
+  @@index([createdAt])
+}
+
+model SaleItem {
+  id        Int     @id @default(autoincrement())
+  saleId    Int
+  sale      Sale    @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  productId Int
+  product   Product @relation(fields: [productId], references: [id])
+  quantity  Int
+  unitPrice Decimal @db.Decimal(12, 2)
+  /// Costo unitario del producto al momento de la venta (para calcular la ganancia)
+  unitCost  Decimal @default(0) @db.Decimal(12, 2)
+  taxRate   Decimal @default(0) @db.Decimal(5, 2)
+  subtotal  Decimal @db.Decimal(12, 2)
+}
+
+model InventoryMovement {
+  id         Int          @id @default(autoincrement())
+  type       MovementType
+  quantity   Int
+  reason     String?
+  productId  Int
+  product    Product      @relation(fields: [productId], references: [id])
+  supplierId Int?
+  supplier   Supplier?    @relation(fields: [supplierId], references: [id])
+  saleId     Int?
+  sale       Sale?        @relation(fields: [saleId], references: [id])
+  purchaseId Int?
+  purchase   Purchase?    @relation(fields: [purchaseId], references: [id])
+  userId     Int
+  user       User         @relation(fields: [userId], references: [id])
+  createdAt  DateTime     @default(now())
+
+  @@index([productId, createdAt])
+}
+/// Compra de mercancía a un proveedor: sube el stock y actualiza el costo de los productos
+model Purchase {
+  id            Int                 @id @default(autoincrement())
+  supplierId    Int?
+  supplier      Supplier?           @relation(fields: [supplierId], references: [id])
+  invoiceNumber String?
+  notes         String?
+  total         Decimal             @db.Decimal(12, 2)
+  userId        Int
+  user          User                @relation(fields: [userId], references: [id])
+  createdAt     DateTime            @default(now())
+  items         PurchaseItem[]
+  movements     InventoryMovement[]
+
+  @@index([createdAt])
+}
+
+model PurchaseItem {
+  id         Int      @id @default(autoincrement())
+  purchaseId Int
+  purchase   Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  productId  Int
+  product    Product  @relation(fields: [productId], references: [id])
+  quantity   Int
+  unitCost   Decimal  @db.Decimal(12, 2)
+  subtotal   Decimal  @db.Decimal(12, 2)
+}
+
+generator erd {
+  provider = "prisma-erd-generator"
+  output   = "../docs/ERD.svg"
+}
+model Customer {
+  id       Int     @id @default(autoincrement())
+  name     String
+  document String? @unique
+  phone    String?
+  email    String?
+  address  String?
+  active   Boolean @default(true)
+  sales    Sale[]
+}
